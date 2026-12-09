@@ -49,12 +49,18 @@ if [ "$funcstack[1]" = "_wl" ]; then _wl "$@"; else compdef _wl wl; fi
     COMPREPLY=($(compgen -W "$(printf '%s\n' init create add rm remove ls list status info completion)" -- "$cur"))
   elif [ "$COMP_CWORD" -eq 2 ]; then
     case ${COMP_WORDS[1]} in
-      rm|remove) COMPREPLY=($(compgen -W "$(wl ls 2>/dev/null)" -- "$cur")) ;;
+      rm|remove)
+        local name
+        COMPREPLY=()
+        while IFS= read -r name; do
+          [[ $name == "$cur"* ]] && COMPREPLY+=("$name")
+        done < <(wl ls 2>/dev/null)
+        ;;
       completion) COMPREPLY=($(compgen -W "$(printf '%s\n' zsh bash fish)" -- "$cur")) ;;
     esac
   fi
 }
-complete -F _wl wl
+complete -o filenames -F _wl wl
 `,
 	"fish": `complete -c wl -f
 complete -c wl -n __fish_use_subcommand -a init -d 'make the current directory a workleaf project'
