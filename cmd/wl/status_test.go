@@ -108,18 +108,50 @@ func TestStatusSkipsVanishedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := filepath.Join(root, spaceDir, "w")
-	files, err := walkFiles(ws)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A dev server deletes a cache file between the walk and the disk usage call.
-	if err := os.Remove(filepath.Join(ws, "a.txt")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := diskUsage(ws, files); err != nil {
-		t.Fatalf("diskUsage with a vanished file: %v", err)
-	}
-	if found, err := readDir(filepath.Join(ws, "gone"), "", func(string) {}); err != nil || len(found) != 0 {
+	if found, err := readDir(filepath.Join(ws, "gone"), "", true, func(string) {}); err != nil || len(found) != 0 {
 		t.Fatalf("readDir of a vanished directory = %v, %v", found, err)
+	}
+}
+
+func TestBulkMetadataMatchesIndividualReads(t *testing.T) {
+	root := project(t, "")
+	if err := create(root, "w"); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(root, spaceDir, "w")
+	write(t, filepath.Join(ws, "new.bin"), strings.Repeat("x", 100<<10))
+	if err := os.Symlink("missing", filepath.Join(ws, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	for _, withDisk := range []bool{false, true} {
+		files, err := scanFiles(ws, withDisk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = filepath.WalkDir(ws, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			st, err := os.Lstat(path)
+			if err != nil {
+				return err
+			}
+			want := fileMetadata{size: st.Size(), modified: st.ModTime()}
+			if withDisk && st.Mode().IsRegular() {
+				want.privateBytes, err = privateSize(path)
+				if err != nil {
+					return err
+				}
+			}
+			key := rel(ws, path)
+			if got, ok := files[key]; !ok || got != want {
+				t.Errorf("%s: got %+v, want %+v", key, got, want)
+			}
+			delete(files, key)
+			return nil
+		})
+		if err != nil || len(files) != 0 {
+			t.Fatalf("unmatched entries = %v, err = %v", files, err)
+		}
 	}
 }

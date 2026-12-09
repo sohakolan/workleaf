@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"text/tabwriter"
 )
 
@@ -127,24 +126,22 @@ func statusAll(root string, w io.Writer) error {
 
 // workspaceStatus compares a workspace with the source files (by size and mtime, which clones keep).
 // Paths hidden by the [status] config are left out of the change lists but still count in disk.
-func workspaceStatus(src map[string]fs.FileInfo, ws string, cfg config) (wsStatus, error) {
+func workspaceStatus(src map[string]fileMetadata, ws string, cfg config) (wsStatus, error) {
 	var st wsStatus
-	files, err := walkFiles(ws)
+	files, err := scanFiles(ws, true)
 	if err != nil {
 		return st, err
 	}
 	for rel, fi := range files {
+		st.disk += fi.privateBytes
 		s, ok := src[rel]
 		switch {
 		case ignored(cfg.ignore, rel):
 		case !ok:
 			st.added = append(st.added, rel)
-		case s.Size() != fi.Size() || !s.ModTime().Equal(fi.ModTime()):
+		case s.size != fi.size || s.modified != fi.modified:
 			st.modified = append(st.modified, rel)
 		}
-	}
-	if st.disk, err = diskUsage(ws, files); err != nil {
-		return st, err
 	}
 	for rel := range src {
 		if _, ok := files[rel]; !ok && !ignored(cfg.ignore, rel) {
@@ -170,10 +167,14 @@ func workspaceStatus(src map[string]fs.FileInfo, ws string, cfg config) (wsStatu
 // walkFiles maps every non-directory entry under dir (relative path → info), skipping workleaf-space.
 // Directories are read in parallel. Entries that vanish during the walk (caches of a running
 // dev server) are skipped.
-func walkFiles(dir string) (map[string]fs.FileInfo, error) {
+func walkFiles(dir string) (map[string]fileMetadata, error) {
+	return scanFiles(dir, false)
+}
+
+func scanFiles(dir string, withDisk bool) (map[string]fileMetadata, error) {
 	var (
 		mu    sync.Mutex
-		files = map[string]fs.FileInfo{}
+		files = map[string]fileMetadata{}
 		first error
 		wg    sync.WaitGroup
 		sem   = make(chan struct{}, fsWorkers)
@@ -184,7 +185,7 @@ func walkFiles(dir string) (map[string]fs.FileInfo, error) {
 		defer wg.Done()
 		sem <- struct{}{}
 		defer func() { <-sem }()
-		found, err := readDir(path, space, func(sub string) { wg.Add(1); go visit(sub) })
+		found, err := readDir(path, space, withDisk, func(sub string) { wg.Add(1); go visit(sub) })
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil && first == nil {
@@ -202,65 +203,21 @@ func walkFiles(dir string) (map[string]fs.FileInfo, error) {
 
 // readDir returns the non-directory entries of one directory and hands each subdirectory
 // (except skip) to sub.
-func readDir(path, skip string, sub func(string)) (map[string]fs.FileInfo, error) {
-	entries, err := os.ReadDir(path)
+func readDir(path, skip string, withDisk bool, sub func(string)) (map[string]fileMetadata, error) {
+	found := make(map[string]fileMetadata)
+	visit := func(name string, isDir bool, info fileMetadata) {
+		p := filepath.Join(path, name)
+		if !isDir {
+			found[p] = info
+		} else if p != skip {
+			sub(p)
+		}
+	}
+	err := readMetadata(path, withDisk, visit)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return found, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	found := map[string]fs.FileInfo{}
-	for _, e := range entries {
-		p := filepath.Join(path, e.Name())
-		if e.IsDir() {
-			if p != skip {
-				sub(p)
-			}
-			continue
-		}
-		fi, err := e.Info()
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return found, err
-		}
-		found[p] = fi
-	}
-	return found, nil
-}
-
-// diskUsage sums the private size of the regular files of a workspace, in parallel.
-func diskUsage(ws string, files map[string]fs.FileInfo) (int64, error) {
-	var (
-		total atomic.Int64
-		wg    sync.WaitGroup
-		once  sync.Once
-		first error
-		paths = make(chan string)
-	)
-	for range fsWorkers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for p := range paths {
-				n, err := privateSize(p)
-				if err != nil && !errors.Is(err, fs.ErrNotExist) {
-					once.Do(func() { first = err })
-				}
-				total.Add(n)
-			}
-		}()
-	}
-	for rel, fi := range files {
-		if fi.Mode().IsRegular() {
-			paths <- filepath.Join(ws, rel)
-		}
-	}
-	close(paths)
-	wg.Wait()
-	return total.Load(), first
+	return found, err
 }
 
 // gitBranch returns the workspace's current branch, "(detached)", or "" without git.
