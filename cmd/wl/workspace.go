@@ -140,6 +140,33 @@ func remove(root, name string) error {
 	return nil
 }
 
+// workspacePath follows only real directories and stops at the first workspace marker, like list.
+func workspacePath(root, name string) (string, error) {
+	if err := validName(name); err != nil {
+		return "", err
+	}
+	space := filepath.Join(root, spaceDir)
+	target := filepath.Join(space, name)
+	path := root
+	for part := range strings.SplitSeq(filepath.Join(spaceDir, name), "/") {
+		path = filepath.Join(path, part)
+		info, err := os.Lstat(path)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		if err != nil || !info.IsDir() {
+			break
+		}
+		if path != space && isWorkspace(path) {
+			if path == target {
+				return path, nil
+			}
+			break
+		}
+	}
+	return "", fmt.Errorf("no workspace named %q", name)
+}
+
 func list(root string) ([]string, error) {
 	space := filepath.Join(root, spaceDir)
 	var names []string

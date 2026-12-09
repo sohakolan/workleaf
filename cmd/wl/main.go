@@ -10,6 +10,7 @@ import (
 const usage = `usage:
   wl init            make the current directory a workleaf project (creates workleaf.conf)
   wl create <name>   create a workspace in <project>/workleaf-space/<name> (alias: add)
+  wl cd <name>       enter a workspace with shell integration (otherwise print its path)
   wl rm <name>       run remove hooks, then delete the workspace (alias: remove)
   wl ls              list workspaces (alias: list)
   wl status          current workspace: changed files, real disk usage, git branch
@@ -45,6 +46,14 @@ func run(cwd string, args []string) error {
 		return create(root, args[1])
 	case len(args) == 2 && (args[0] == "rm" || args[0] == "remove"):
 		return remove(root, args[1])
+	case len(args) == 2 && args[0] == "cd":
+		path, err := workspacePath(root, args[1])
+		if err != nil {
+			return err
+		}
+		// The slash preserves trailing newlines in names during shell command substitution.
+		_, err = fmt.Fprintln(os.Stdout, path+"/")
+		return err
 	case len(args) == 1 && (args[0] == "ls" || args[0] == "list"):
 		names, err := list(root)
 		for _, n := range names {

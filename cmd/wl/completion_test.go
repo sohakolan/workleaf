@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -58,5 +59,85 @@ func TestSetupRC(t *testing.T) {
 	}
 	if got := read(t, zshrc); got != orig {
 		t.Fatalf("after uninstall .zshrc =\n%q", got)
+	}
+}
+
+func TestShellCD(t *testing.T) {
+	root := project(t, "[create]\n")
+	for _, name := range []string{"first", "feature/two words"} {
+		if err := create(root, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := t.TempDir()
+	build := exec.Command("go", "build", "-o", filepath.Join(bin, "wl"), ".")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %s: %v", out, err)
+	}
+
+	// Exercise Readline insertion as well as the raw candidates checked below.
+	t.Run("bash-tab", func(t *testing.T) {
+		expect, err := exec.LookPath("expect")
+		if err != nil {
+			t.Skip("expect unavailable")
+		}
+		cmd := exec.Command(expect, "-c", `
+set timeout 5
+expect_after { timeout { exit 1 } eof { exit 1 } }
+spawn /bin/bash --noprofile --norc -i
+expect -exact $env(PS1)
+send -- {eval "$(command wl completion bash)"}
+send -- "\r"
+expect -exact $env(PS1)
+send -- "wl cd fe\t\r"
+expect -exact $env(PS1)
+send -- {[[ "$PWD" == "$expected" ]]; exit $?}
+send -- "\r"
+expect eof
+exit [lindex [wait] 3]`)
+		cmd.Dir = root
+		cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "PS1=wl-test> ", "INPUTRC=/dev/null", "expected="+filepath.Join(root, spaceDir, "feature/two words"))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	})
+
+	for _, shell := range []string{"zsh", "bash", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			path, err := exec.LookPath(shell)
+			if err != nil {
+				t.Skipf("%s unavailable", shell)
+			}
+			script := completions[shell] + `
+wl cd 'feature/two words' && test "$PWD" = "$expected" &&
+wl cd first && test "$PWD" = "$first" &&
+! wl cd feature && ! wl cd ../first && ! wl cd missing && ! wl cd &&
+test "$PWD" = "$first"`
+			if shell == "bash" {
+				script += ` && {
+  COMP_WORDS=(wl cd fe)
+  COMP_CWORD=2
+  _wl
+  test "${#COMPREPLY[@]}" = 1 && test "${COMPREPLY[0]}" = 'feature/two words'
+}`
+			}
+			if shell == "zsh" {
+				script += ` && {
+  CURRENT=3
+  words=(wl cd fe)
+  compadd() { [[ "${workspaces[(Ie)feature/two words]}" -gt 0 ]]; }
+  _wl
+}`
+			}
+			if shell == "fish" {
+				script = read(t, "../../shell/wl.fish") + script
+			}
+			cmd := exec.Command(path, "-c", script)
+			cmd.Dir = filepath.Join(root, "src")
+			cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "expected="+filepath.Join(root, spaceDir, "feature/two words"), "first="+filepath.Join(root, spaceDir, "first"))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+		})
 	}
 }

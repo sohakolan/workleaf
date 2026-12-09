@@ -194,3 +194,29 @@ func TestAliases(t *testing.T) {
 		t.Fatal("wl remove did not delete the workspace")
 	}
 }
+
+func TestWorkspacePath(t *testing.T) {
+	root := project(t, "[create]\n")
+	if err := create(root, "group/space"); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(root, spaceDir)
+	for alias, target := range map[string]string{"alias": "group", "linked": "group/space"} {
+		if err := os.Symlink(target, filepath.Join(base, alias)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"alias/space", "linked", "group", "group/space/src"} {
+		if _, err := workspacePath(root, name); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	unreadable := filepath.Join(base, "private")
+	if err := os.Mkdir(unreadable, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(unreadable, 0o700) })
+	if got, err := workspacePath(root, "group/space"); err != nil || got != filepath.Join(base, "group/space") {
+		t.Fatalf("workspacePath = %q, %v", got, err)
+	}
+}

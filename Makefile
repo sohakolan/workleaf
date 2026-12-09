@@ -16,13 +16,15 @@ install: build
 		install -d $(BASH_DIR) && bin/wl completion bash > $(BASH_DIR)/wl; fi
 	if command -v fish >/dev/null; then \
 		dir=$$(fish -c 'echo $$__fish_vendor_completionsdirs[1]') && \
-		install -d "$$dir" && bin/wl completion fish > "$$dir/wl.fish"; fi
+		install -d "$$dir" && bin/wl completion fish > "$$dir/wl.fish" && \
+		functions=$$(fish -c 'echo $$__fish_vendor_functionsdirs[1]') && \
+		install -d "$$functions" && install -m 644 shell/wl.fish "$$functions/wl.fish"; fi
 	bin/wl completion install
 
 uninstall: build
 	bin/wl completion uninstall
 	rm -f $(PREFIX)/bin/wl $(ZSH_DIR)/_wl $(BASH_DIR)/wl
 	if command -v fish >/dev/null; then \
-		rm -f "$$(fish -c 'echo $$__fish_vendor_completionsdirs[1]')/wl.fish"; fi
+		rm -f "$$(fish -c 'echo $$__fish_vendor_completionsdirs[1]')/wl.fish" "$$(fish -c 'echo $$__fish_vendor_functionsdirs[1]')/wl.fish"; fi
 
 .PHONY: build install uninstall

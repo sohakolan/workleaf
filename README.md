@@ -53,6 +53,7 @@ The command is `wl`.
 ```sh
 wl init            # make the current directory a workleaf project (creates workleaf.conf)
 wl create <name>   # create a workspace in <project>/workleaf-space/<name> (alias: wl add)
+wl cd <name>       # enter an existing workspace (e.g. wl cd feature/test)
 wl rm <name>       # run remove hooks, then delete the workspace (alias: wl remove)
 wl ls              # list workspaces (alias: wl list)
 wl status          # current workspace: files changed, real disk usage, git branch
@@ -63,15 +64,24 @@ wl completion zsh  # print a tab completion script (zsh, bash or fish)
 
 ### Tab completion
 
-`wl <Tab>` completes commands and `wl rm <Tab>` completes workspace names. Open a new terminal after `make install`, which sets it up two ways:
+`wl <Tab>` completes commands and both `wl cd <Tab>` and `wl rm <Tab>` complete existing workspace names. Open a new terminal after `make install`, which sets it up two ways:
 
 - a completion file for each shell installed (zsh, bash, fish), in the directory that shell loads completions from;
 - a block at the end of `~/.zshrc` and `~/.bashrc` (only those that exist), which also works when zsh's completion cache is stale (`compinit -C`):
 
 ```sh
 # Workleaf start here
-(( $+functions[compdef] )) && command -v wl >/dev/null && eval "$(wl completion zsh)"
+command -v wl >/dev/null && eval "$(wl completion zsh)"
 # Workleaf end here
+```
+
+With shell integration loaded, `wl cd` changes the current shell's directory. It works from project subdirectories and from another workspace. To enable it immediately in zsh, run `eval "$(wl completion zsh)"` with the updated binary on your PATH. Bash uses the same command with `bash` in place of `zsh`. Fish loads the installed `wl` function automatically. The standalone binary prints the workspace path.
+
+If you use zsh and have no `~/.zshrc`, run the following once after installation, then open a new terminal. This creates the startup file, enables zsh completion, and adds the Workleaf block:
+
+```sh
+echo 'autoload -Uz compinit && compinit' >> ~/.zshrc
+wl completion install
 ```
 
 The markers keep it to a single block however many times you run `make install`, and let `make uninstall` remove it. `wl completion install` / `wl completion uninstall` do just that part.

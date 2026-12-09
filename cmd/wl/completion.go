@@ -11,15 +11,26 @@ import (
 	"strings"
 )
 
+const shellWrapper = `wl() {
+  if [ "${1-}" = cd ]; then
+    local destination
+    destination=$(command wl "$@") && builtin cd -- "$destination"
+  else
+    command wl "$@"
+  fi
+}
+`
+
 // completions are printed by `wl completion <shell>`; make install puts them where each shell loads them.
 var completions = map[string]string{
 	"zsh": `#compdef wl
-_wl() {
+` + shellWrapper + `_wl() {
   local -a commands workspaces
   commands=(
     'init:make the current directory a workleaf project'
     'create:create a workspace'
     'add:create a workspace (alias of create)'
+    'cd:enter a workspace'
     'rm:run remove hooks, then delete a workspace'
     'remove:delete a workspace (alias of rm)'
     'ls:list workspaces'
@@ -32,7 +43,7 @@ _wl() {
     _describe 'command' commands
   elif (( CURRENT == 3 )); then
     case $words[2] in
-      rm|remove)
+      cd|rm|remove)
         workspaces=(${(f)"$(wl ls 2>/dev/null)"})
         compadd -a workspaces
         ;;
@@ -41,15 +52,15 @@ _wl() {
   fi
 }
 # Works both autoloaded from fpath and loaded with eval "$(wl completion zsh)".
-if [ "$funcstack[1]" = "_wl" ]; then _wl "$@"; else compdef _wl wl; fi
+if [ "$funcstack[1]" = "_wl" ]; then _wl "$@"; elif (( $+functions[compdef] )); then compdef _wl wl; fi
 `,
-	"bash": `_wl() {
+	"bash": shellWrapper + `_wl() {
   local cur=${COMP_WORDS[COMP_CWORD]} IFS=$'\n'
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "$(printf '%s\n' init create add rm remove ls list status info completion)" -- "$cur"))
+    COMPREPLY=($(compgen -W "$(printf '%s\n' init create add cd rm remove ls list status info completion)" -- "$cur"))
   elif [ "$COMP_CWORD" -eq 2 ]; then
     case ${COMP_WORDS[1]} in
-      rm|remove)
+      cd|rm|remove)
         local name
         COMPREPLY=()
         while IFS= read -r name; do
@@ -65,12 +76,13 @@ complete -o filenames -F _wl wl
 	"fish": `complete -c wl -f
 complete -c wl -n __fish_use_subcommand -a init -d 'make the current directory a workleaf project'
 complete -c wl -n __fish_use_subcommand -a 'create add' -d 'create a workspace'
+complete -c wl -n __fish_use_subcommand -a cd -d 'enter a workspace'
 complete -c wl -n __fish_use_subcommand -a 'rm remove' -d 'delete a workspace'
 complete -c wl -n __fish_use_subcommand -a 'ls list' -d 'list workspaces'
 complete -c wl -n __fish_use_subcommand -a status -d 'current workspace summary'
 complete -c wl -n __fish_use_subcommand -a info -d 'current workspace in detail'
 complete -c wl -n __fish_use_subcommand -a completion -d 'print a shell completion script'
-complete -c wl -n '__fish_seen_subcommand_from rm remove' -a '(wl ls 2>/dev/null)'
+complete -c wl -n '__fish_seen_subcommand_from cd rm remove' -a '(wl ls 2>/dev/null)'
 complete -c wl -n '__fish_seen_subcommand_from completion' -a 'zsh bash fish'
 `,
 }
@@ -100,7 +112,7 @@ const (
 )
 
 var rcBlocks = []struct{ file, body string }{
-	{".zshrc", `(( $+functions[compdef] )) && command -v wl >/dev/null && eval "$(wl completion zsh)"`},
+	{".zshrc", `command -v wl >/dev/null && eval "$(wl completion zsh)"`},
 	{".bashrc", `command -v wl >/dev/null && eval "$(wl completion bash)"`},
 }
 
