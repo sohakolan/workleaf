@@ -4,8 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func write(t *testing.T, path, content string) {
@@ -44,7 +45,7 @@ func TestCreateIsolatesSource(t *testing.T) {
 	if err := create(root, "feature/test"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "feature", "test")
+	ws := filepath.Join(spacePath(root), "feature", "test")
 
 	if got := read(t, filepath.Join(ws, "src", "b.txt")); got != "nested" {
 		t.Fatalf("cloned file = %q", got)
@@ -57,22 +58,14 @@ func TestCreateIsolatesSource(t *testing.T) {
 	if got := read(t, filepath.Join(ws, "hook.txt")); got != "feature/test\n" {
 		t.Fatalf("hook output = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(ws, spaceDir)); err == nil {
-		t.Fatal("workleaf-space was cloned into the workspace")
-	}
-	if !strings.Contains(read(t, filepath.Join(root, ".git", "info", "exclude")), "/workleaf-space/\n") {
-		t.Fatal("workleaf-space not excluded from git")
+	for _, path := range []string{legacySpaceDir, filepath.Join(".git", "info")} {
+		if _, err := os.Stat(filepath.Join(root, path)); err == nil {
+			t.Fatalf("create wrote %s in the source project", path)
+		}
 	}
 
-	// A second workspace must not contain the first one, and the exclude line is not duplicated.
 	if err := create(root, "other"); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, spaceDir, "other", spaceDir)); err == nil {
-		t.Fatal("second workspace contains workleaf-space")
-	}
-	if n := strings.Count(read(t, filepath.Join(root, ".git", "info", "exclude")), "/workleaf-space/"); n != 1 {
-		t.Fatalf("exclude line written %d times", n)
 	}
 
 	names, err := list(root)
@@ -86,7 +79,7 @@ func TestCreateFailingHookLeavesNothing(t *testing.T) {
 	if err := create(root, "feature/x"); err == nil {
 		t.Fatal("expected error")
 	}
-	if _, err := os.Stat(filepath.Join(root, spaceDir, "feature")); err == nil {
+	if _, err := os.Stat(filepath.Join(spacePath(root), "feature")); err == nil {
 		t.Fatal("partial workspace left behind")
 	}
 }
@@ -117,7 +110,7 @@ func TestRemove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "removed-hook")); err != nil {
 		t.Fatal("remove hook did not run")
 	}
-	if _, err := os.Stat(filepath.Join(root, spaceDir, "feature")); err == nil {
+	if _, err := os.Stat(filepath.Join(spacePath(root), "feature")); err == nil {
 		t.Fatal("empty parent folder left behind")
 	}
 	if read(t, filepath.Join(root, "a.txt")) != "original" {
@@ -133,7 +126,7 @@ func TestRemoveFailingHookKeepsWorkspace(t *testing.T) {
 	if err := remove(root, "w"); err == nil {
 		t.Fatal("expected error")
 	}
-	if !isWorkspace(filepath.Join(root, spaceDir, "w")) {
+	if !isWorkspace(filepath.Join(spacePath(root), "w")) {
 		t.Fatal("workspace deleted despite failing hook")
 	}
 }
@@ -161,15 +154,50 @@ func TestInitAndFindRoot(t *testing.T) {
 	if err := create(root, "feature/test"); err != nil {
 		t.Fatal(err)
 	}
-	inWs := filepath.Join(root, spaceDir, "feature", "test", "src")
+	inWs := filepath.Join(spacePath(root), "feature", "test", "src")
 	if got, err := findRoot(inWs); err != nil || got != root {
 		t.Fatalf("findRoot(in workspace) = %q, %v", got, err)
 	}
 	if err := run(inWs, []string{"create", "other"}); err != nil {
 		t.Fatal(err)
 	}
-	if !isWorkspace(filepath.Join(root, spaceDir, "other")) {
+	if !isWorkspace(filepath.Join(spacePath(root), "other")) {
 		t.Fatal("create from inside a workspace did not target the main project")
+	}
+	if got, err := findRoot(filepath.Join(spacePath(root), "feature")); err != nil || got != root {
+		t.Fatalf("findRoot(workspaces folder) = %q, %v", got, err)
+	}
+}
+
+func TestFindRootRejectsLegacyLayout(t *testing.T) {
+	root := project(t, "")
+	if err := initProject(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := create(root, "w"); err != nil {
+		t.Fatal(err)
+	}
+	ws := filepath.Join(spacePath(root), "w")
+	if err := os.Mkdir(filepath.Join(root, legacySpaceDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findRoot(root); err == nil {
+		t.Fatal("accepted a project that still has workleaf-space inside")
+	}
+	if err := run(filepath.Join(ws, "src"), []string{"create", "other"}); err == nil {
+		t.Fatal("created a workspace despite the legacy folder in the source project")
+	}
+	if _, err := os.Lstat(filepath.Join(spacePath(root), "other")); !os.IsNotExist(err) {
+		t.Fatalf("expected no new workspace, got %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, legacySpaceDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(ws, markerAttr, []byte("1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findRoot(ws); err == nil {
+		t.Fatal("accepted a workspace marker without a project path")
 	}
 }
 
@@ -181,7 +209,7 @@ func TestAliases(t *testing.T) {
 	if err := run(root, []string{"add", "w"}); err != nil {
 		t.Fatal(err)
 	}
-	if !isWorkspace(filepath.Join(root, spaceDir, "w")) {
+	if !isWorkspace(filepath.Join(spacePath(root), "w")) {
 		t.Fatal("wl add did not create the workspace")
 	}
 	if err := run(root, []string{"list"}); err != nil {
@@ -190,7 +218,7 @@ func TestAliases(t *testing.T) {
 	if err := run(root, []string{"remove", "w"}); err != nil {
 		t.Fatal(err)
 	}
-	if isWorkspace(filepath.Join(root, spaceDir, "w")) {
+	if isWorkspace(filepath.Join(spacePath(root), "w")) {
 		t.Fatal("wl remove did not delete the workspace")
 	}
 }
@@ -200,7 +228,7 @@ func TestWorkspacePath(t *testing.T) {
 	if err := create(root, "group/space"); err != nil {
 		t.Fatal(err)
 	}
-	base := filepath.Join(root, spaceDir)
+	base := spacePath(root)
 	for alias, target := range map[string]string{"alias": "group", "linked": "group/space"} {
 		if err := os.Symlink(target, filepath.Join(base, alias)); err != nil {
 			t.Fatal(err)

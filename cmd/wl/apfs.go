@@ -21,6 +21,20 @@ func isWorkspace(dir string) bool {
 	return err == nil
 }
 
+// workspaceRoot returns the project a workspace was created from, stored in its marker.
+func workspaceRoot(ws string) (string, error) {
+	buf := make([]byte, unix.PathMax)
+	n, err := unix.Getxattr(ws, markerAttr, buf)
+	if err != nil {
+		return "", err
+	}
+	root := string(buf[:n])
+	if !filepath.IsAbs(root) {
+		return "", fmt.Errorf("%s was created by an older wl: run `xattr -w %s <project path> %s`", ws, markerAttr, ws)
+	}
+	return root, nil
+}
+
 const attrCmnextPrivateSize = 0x8
 
 // privateSize returns the bytes of a file that APFS does not share with any clone

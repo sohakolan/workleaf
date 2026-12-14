@@ -96,7 +96,7 @@ send -- "\r"
 expect eof
 exit [lindex [wait] 3]`)
 		cmd.Dir = root
-		cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "PS1=wl-test> ", "INPUTRC=/dev/null", "expected="+filepath.Join(root, spaceDir, "feature/two words"))
+		cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "PS1=wl-test> ", "INPUTRC=/dev/null", "expected="+filepath.Join(spacePath(root), "feature/two words"))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %s", err, out)
 		}
@@ -134,7 +134,7 @@ test "$PWD" = "$first"`
 			}
 			cmd := exec.Command(path, "-c", script)
 			cmd.Dir = filepath.Join(root, "src")
-			cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "expected="+filepath.Join(root, spaceDir, "feature/two words"), "first="+filepath.Join(root, spaceDir, "first"))
+			cmd.Env = append(cmd.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "expected="+filepath.Join(spacePath(root), "feature/two words"), "first="+filepath.Join(spacePath(root), "first"))
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}

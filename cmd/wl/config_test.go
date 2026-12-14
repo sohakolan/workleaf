@@ -58,7 +58,7 @@ func TestIgnoreGitignored(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
+	ws := filepath.Join(spacePath(root), "w")
 	write(t, filepath.Join(ws, "cache.tmp"), "x")
 	write(t, filepath.Join(ws, "code.go"), "x")
 	write(t, filepath.Join(ws, "tracked.tmp"), "v2 changed")
@@ -116,7 +116,7 @@ func TestMultiLineHookSharesVariablesAndStopsOnError(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, filepath.Join(root, spaceDir, "w", "hook.txt")); got != "w\n" {
+	if got := read(t, filepath.Join(spacePath(root), "w", "hook.txt")); got != "w\n" {
 		t.Fatalf("hook.txt = %q", got)
 	}
 

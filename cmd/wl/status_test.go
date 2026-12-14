@@ -15,7 +15,7 @@ func TestStatus(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
+	ws := filepath.Join(spacePath(root), "w")
 	src, err := walkFiles(root)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestGitBranch(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
+	ws := filepath.Join(spacePath(root), "w")
 	if got := gitBranch(ws); got != "feat/x" {
 		t.Fatalf("gitBranch = %q", got)
 	}
@@ -91,7 +91,7 @@ func TestStatusRunShowsOutput(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
+	ws := filepath.Join(spacePath(root), "w")
 	var out strings.Builder
 	if err := status(root, ws, &out); err != nil || !strings.HasSuffix(out.String(), "on disk\nAPI  https://api-w.test\n") {
 		t.Fatalf("status:\n%s(err %v)", out.String(), err)
@@ -107,8 +107,8 @@ func TestStatusSkipsVanishedFiles(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
-	if found, err := readDir(filepath.Join(ws, "gone"), "", true, func(string) {}); err != nil || len(found) != 0 {
+	ws := filepath.Join(spacePath(root), "w")
+	if found, err := readDir(filepath.Join(ws, "gone"), true, func(string) {}); err != nil || len(found) != 0 {
 		t.Fatalf("readDir of a vanished directory = %v, %v", found, err)
 	}
 }
@@ -118,7 +118,7 @@ func TestBulkMetadataMatchesIndividualReads(t *testing.T) {
 	if err := create(root, "w"); err != nil {
 		t.Fatal(err)
 	}
-	ws := filepath.Join(root, spaceDir, "w")
+	ws := filepath.Join(spacePath(root), "w")
 	write(t, filepath.Join(ws, "new.bin"), strings.Repeat("x", 100<<10))
 	if err := os.Symlink("missing", filepath.Join(ws, "broken")); err != nil {
 		t.Fatal(err)

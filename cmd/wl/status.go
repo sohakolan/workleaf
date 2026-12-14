@@ -42,7 +42,7 @@ func status(root, cwd string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	name := rel(filepath.Join(root, spaceDir), ws)
+	name := rel(spacePath(root), ws)
 	fmt.Fprint(w, name)
 	if b := gitBranch(ws); b != "" {
 		fmt.Fprintf(w, " on branch %s", b)
@@ -73,7 +73,7 @@ func info(root, cwd string, w io.Writer) error {
 		branch = "-"
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "Workspace\t%s\n", rel(filepath.Join(root, spaceDir), ws))
+	fmt.Fprintf(tw, "Workspace\t%s\n", rel(spacePath(root), ws))
 	fmt.Fprintf(tw, "Path\t%s\n", ws)
 	fmt.Fprintf(tw, "Source\t%s\n", root)
 	fmt.Fprintf(tw, "Branch\t%s\n", branch)
@@ -82,7 +82,7 @@ func info(root, cwd string, w io.Writer) error {
 	if err := tw.Flush(); err != nil {
 		return err
 	}
-	if err := runHooks(cfg.hooks["status"], root, ws, rel(filepath.Join(root, spaceDir), ws), w); err != nil {
+	if err := runHooks(cfg.hooks["status"], root, ws, rel(spacePath(root), ws), w); err != nil {
 		return err
 	}
 	if st.changed() > 0 {
@@ -115,7 +115,7 @@ func statusAll(root string, w io.Writer) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tMODIFIED\tADDED\tDELETED\tDISK")
 	for _, name := range names {
-		st, err := workspaceStatus(src, filepath.Join(root, spaceDir, name), cfg)
+		st, err := workspaceStatus(src, filepath.Join(spacePath(root), name), cfg)
 		if err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func workspaceStatus(src map[string]fileMetadata, ws string, cfg config) (wsStat
 	return st, nil
 }
 
-// walkFiles maps every non-directory entry under dir (relative path → info), skipping workleaf-space.
+// walkFiles maps every non-directory entry under dir (relative path → info).
 // Directories are read in parallel. Entries that vanish during the walk (caches of a running
 // dev server) are skipped.
 func walkFiles(dir string) (map[string]fileMetadata, error) {
@@ -179,13 +179,12 @@ func scanFiles(dir string, withDisk bool) (map[string]fileMetadata, error) {
 		wg    sync.WaitGroup
 		sem   = make(chan struct{}, fsWorkers)
 	)
-	space := filepath.Join(dir, spaceDir)
 	var visit func(path string)
 	visit = func(path string) {
 		defer wg.Done()
 		sem <- struct{}{}
 		defer func() { <-sem }()
-		found, err := readDir(path, space, withDisk, func(sub string) { wg.Add(1); go visit(sub) })
+		found, err := readDir(path, withDisk, func(sub string) { wg.Add(1); go visit(sub) })
 		mu.Lock()
 		defer mu.Unlock()
 		if err != nil && first == nil {
@@ -201,15 +200,14 @@ func scanFiles(dir string, withDisk bool) (map[string]fileMetadata, error) {
 	return files, first
 }
 
-// readDir returns the non-directory entries of one directory and hands each subdirectory
-// (except skip) to sub.
-func readDir(path, skip string, withDisk bool, sub func(string)) (map[string]fileMetadata, error) {
+// readDir returns the non-directory entries of one directory and hands each subdirectory to sub.
+func readDir(path string, withDisk bool, sub func(string)) (map[string]fileMetadata, error) {
 	found := make(map[string]fileMetadata)
 	visit := func(name string, isDir bool, info fileMetadata) {
 		p := filepath.Join(path, name)
 		if !isDir {
 			found[p] = info
-		} else if p != skip {
+		} else {
 			sub(p)
 		}
 	}

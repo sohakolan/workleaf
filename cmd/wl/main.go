@@ -9,7 +9,7 @@ import (
 
 const usage = `usage:
   wl init            make the current directory a workleaf project (creates workleaf.conf)
-  wl create <name>   create a workspace in <project>/workleaf-space/<name> (alias: add)
+  wl create <name>   create a workspace in <project>-workleaf-space/<name> (alias: add)
   wl cd <name>       enter a workspace with shell integration (otherwise print its path)
   wl rm <name>       run remove hooks, then delete the workspace (alias: remove)
   wl ls              list workspaces (alias: list)
