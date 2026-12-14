@@ -4,24 +4,24 @@ Guidance for AI agents working on Workleaf. Read `README.md` first for the proje
 
 ## Project in one line
 
-`wl` is a Go CLI that creates isolated workspaces of a project in `./workleaf-space/<name>` using APFS copy-on-write clones, with optional hooks from `workleaf.conf`.
+`wl` is a Go CLI that creates isolated workspaces of a project in `<project>-workleaf-space/<name>`, next to the project, using APFS copy-on-write clones, with optional hooks from `workleaf.conf`.
 
 ## Decisions already made (don't revisit without asking)
 
-- **Name**: Workleaf. CLI binary: `wl`. Config file: `workleaf.conf`. Workspace folder: `workleaf-space/`.
+- **Name**: Workleaf. CLI binary: `wl`. Config file: `workleaf.conf`. Workspace folder: `<project>-workleaf-space/`.
 - **Language**: Go, standard library first. No dependency for something a few lines can do.
 - **Platform**: macOS (APFS) only for now. Linux comes later; don't add abstractions for it yet.
 - **CoW mechanism**: APFS `clonefile(2)`. No FUSE, macFUSE, FUSE-T, FSKit or daemon. Workspaces are made of real files.
-- **Location**: workspaces live inside the project, in `./workleaf-space/<name>`. Names may contain `/`.
+- **Location**: workspaces live next to the project, in `<project>-workleaf-space/<name>`. Names may contain `/`. Each workspace's marker xattr holds the absolute project path, which is how commands run inside it find the project.
 - **Project root**: `wl init` creates `workleaf.conf`, which marks the root. Other commands walk up to the nearest `workleaf.conf`, like git with `.git`, skipping the cloned copies inside workspaces.
 
 ## Invariants (must always hold)
 
-1. **The source project is never modified** by workspace operations, except for adding `workleaf-space/` to `.git/info/exclude`.
-2. **`workleaf-space/` is never cloned.** Clone the project's top-level entries one by one and skip it, or the project would clone itself recursively.
+1. **The source project is never modified** by workspace operations.
+2. **No `<project>/workleaf-space/` from older versions.** `findRoot` refuses to run while it exists, so it can never be cloned into a workspace.
 3. **No file data is copied** on create. If cloning fails (for example on a non-APFS volume), fail with a clear error. Never fall back to a regular copy silently.
 4. **A failed `create` leaves nothing behind**: if cloning or a `create` hook fails, delete the partial workspace.
-5. **`rm` only deletes inside `workleaf-space/`.** Validate names: no `..`, no absolute paths, no empty segments.
+5. **`rm` only deletes inside `<project>-workleaf-space/`.** Validate names: no `..`, no absolute paths, no empty segments.
 
 ## Config (`workleaf.conf`)
 

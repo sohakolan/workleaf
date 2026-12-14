@@ -30,14 +30,28 @@ On macOS this uses APFS `clonefile(2)`, a kernel feature: no FUSE, no daemon, no
 ### Example
 
 ```
-my-project/                 5 GB, 100,000 files
-└── workleaf-space/
-    ├── feature-a/          12 files modified → stores only those changes
-    ├── feature-b/          35 files modified → stores only those changes
-    └── experiment/          3 files modified → stores only those changes
+code/
+├── my-project/                 5 GB, 100,000 files (contains workleaf.conf)
+└── my-project-workleaf-space/  created by wl, next to the project
+    ├── feature-a/              12 files modified → stores only those changes
+    ├── feature-b/              35 files modified → stores only those changes
+    └── experiment/              3 files modified → stores only those changes
 ```
 
 Three independent environments, without three full copies of the project.
+
+## Project and workspaces
+
+The **project** and its **workspaces** are separate folders:
+
+- The project is the directory where you ran `wl init`. It holds `workleaf.conf` and is never modified by `wl`: no folder is added inside it, and `.gitignore` / `.git/info/exclude` are left alone.
+- Workspaces live next to it, in `<project>-workleaf-space/<name>`. Tools running on the project (IDE indexing, test runners, watchers, search) never see them.
+- Each workspace is a full clone of the project, including `workleaf.conf` and its own CoW copy of `.git`, so it can switch branches independently.
+- Each workspace records the absolute path of its project (extended attribute `com.workleaf.workspace`). That is how `wl` finds the project from inside a workspace: the cloned `workleaf.conf` is ignored.
+
+`wl` finds the project like git finds `.git`: it walks up from the current directory, so it works from any subfolder of the project, of a workspace, or from `<project>-workleaf-space/` itself.
+
+Names can contain `/`: `wl create feature/test` creates `my-project-workleaf-space/feature/test`.
 
 ## Install
 
@@ -52,7 +66,7 @@ The command is `wl`.
 
 ```sh
 wl init            # make the current directory a workleaf project (creates workleaf.conf)
-wl create <name>   # create a workspace in <project>/workleaf-space/<name> (alias: wl add)
+wl create <name>   # create a workspace in <project>-workleaf-space/<name> (alias: wl add)
 wl cd <name>       # enter an existing workspace (e.g. wl cd feature/test)
 wl rm <name>       # run remove hooks, then delete the workspace (alias: wl remove)
 wl ls              # list workspaces (alias: wl list)
@@ -92,16 +106,16 @@ sudo make uninstall   # removes the binary, the completion files and the rc bloc
 
 `wl status` reports the disk space a workspace really uses: the bytes APFS does not share with any clone. Finder and `du` show the full logical size instead, which is misleading for clones.
 
-Like git with `.git`, `wl` finds the project by walking up from the current directory to the nearest `workleaf.conf`, so it works from any subfolder. Inside a workspace, the cloned `workleaf.conf` is ignored: commands always target the main project.
+### Migrating from an older `wl`
 
-Names can contain `/` (for example `feature/test` becomes `./workleaf-space/feature/test`).
+Workspaces created by an older `wl` lived inside the project, in `<project>/workleaf-space/`. `wl` refuses to run until that folder is moved, and each workspace needs its project recorded:
 
-Workspaces live inside the project, in `./workleaf-space/`. This folder is:
+```sh
+mv my-project/workleaf-space my-project-workleaf-space
+xattr -w com.workleaf.workspace "$PWD/my-project" my-project-workleaf-space/<name>
+```
 
-- skipped when cloning (otherwise the project would clone itself recursively);
-- added to `.git/info/exclude` automatically (the project's `.gitignore` is not modified).
-
-Each workspace gets its own CoW copy of `.git`, so it can switch branches independently of the source project.
+Anything that stored a workspace's absolute path (symlinks such as Valet sites, framework caches, editor projects) must be updated after the move.
 
 ## Configuration: `workleaf.conf`
 
@@ -164,6 +178,5 @@ Early stage. The first version targets macOS (APFS) and is written in Go.
 
 ## Limits
 
-- Workspaces must be on the same APFS volume as the project (always true with `./workleaf-space/`).
+- Workspaces must be on the same APFS volume as the project (almost always true for a sibling folder).
 - Creation time grows with the **number** of files, not their size (a few seconds for ~100,000 files).
-- Tools running on the source project (IDE indexing, test runners, watchers) may need to exclude `workleaf-space/`.
