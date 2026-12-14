@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workleaf: full workspaces, without copying the whole project</title>
+<meta name="description" content="Workleaf creates isolated copies of a project in an instant using APFS copy-on-write clones. A full copy of the project, without really copying it.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍃</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav>
+  <a href="./">🍃 Workleaf</a>
+  <a href="docs.html">Docs</a>
+  <a href="https://github.com/sohakolan/workleaf">GitHub</a>
+</nav>
+
+<header>
+  <h1>🍃 Workleaf<br><span>Full workspaces, without copying the whole project.</span></h1>
+  <p class="lead">Create isolated copies of a project in an instant. They use almost no disk space, and every tool works in them as usual. A full copy of the project, without really copying it.</p>
+  <a class="button" href="#install">Install</a>
+  <a class="button secondary" href="docs.html">Read the docs</a>
+</header>
+
+<pre><code><span class="c">$ cd my-project</span>
+wl init                  <span class="c"># once: creates workleaf.conf</span>
+wl create login          <span class="c"># a full workspace, created in seconds</span>
+wl cd login              <span class="c"># jump into it</span>
+wl status                <span class="c"># files changed, real disk usage, git branch</span></code></pre>
+
+<section>
+  <h2>Why</h2>
+  <p>Copying a large project (100,000 files, 5 GB) to work on two things at once is slow and fills your disk. <code>git worktree</code> only covers tracked files, so you have to reinstall <code>node_modules</code>, <code>vendor</code> and <code>.env</code> every time. Workleaf clones <em>everything</em>, without copying any data.</p>
+  <div class="grid">
+    <div class="card"><h3>Near-instant</h3><p>No file data is copied, whatever the project size.</p></div>
+    <div class="card"><h3>Cheap on storage</h3><p>A workspace only uses space for what it actually changes.</p></div>
+    <div class="card"><h3>Isolated</h3><p>Workspaces never affect each other or the source project.</p></div>
+    <div class="card"><h3>Real files</h3><p>Editors, git, npm and compilers work as usual. No FUSE, no daemon.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2>How it works</h2>
+  <p>Workleaf relies on the <strong>copy-on-write</strong> clones of APFS (<code>clonefile(2)</code>), a feature built into macOS:</p>
+  <ol>
+    <li>Each file in a workspace points to the same data blocks as the original.</li>
+    <li>When you modify a file, macOS copies only the blocks that changed.</li>
+    <li>From then on, the change exists only in that workspace.</li>
+  </ol>
+  <p>Workspaces live next to your project, never inside it. Your IDE, test runners and watchers never see them:</p>
+<pre><code>code/
+├── my-project/                 5 GB, 100,000 files
+└── my-project-workleaf-space/
+    ├── feature-a/              12 files changed → stores only those
+    ├── feature-b/              35 files changed → stores only those
+    └── experiment/              3 files changed → stores only those</code></pre>
+  <p>Each workspace gets its own copy of <code>.git</code>, so it can switch branches without touching the source project.</p>
+</section>
+
+<section id="install">
+  <h2>Install</h2>
+  <p class="muted">Requires macOS (APFS) and Go.</p>
+<pre><code>git clone https://github.com/sohakolan/workleaf.git
+cd workleaf
+sudo make install</code></pre>
+  <p>This installs <code>wl</code> to <code>/usr/local/bin</code> along with tab completion for zsh, bash and fish. Open a new terminal afterwards. To remove it: <code>sudo make uninstall</code>.</p>
+</section>
+
+<section>
+  <h2>Commands</h2>
+<pre><code>wl init            <span class="c"># make the current directory a workleaf project</span>
+wl create &lt;name&gt;   <span class="c"># create a workspace (alias: add)</span>
+wl cd &lt;name&gt;       <span class="c"># enter a workspace</span>
+wl rm &lt;name&gt;       <span class="c"># run remove hooks, then delete it (alias: remove)</span>
+wl ls              <span class="c"># list workspaces (alias: list)</span>
+wl status          <span class="c"># current workspace, or a summary of all of them</span>
+wl info            <span class="c"># current workspace in detail, with changed files</span></code></pre>
+  <p><code>wl</code> works from anywhere inside the project or a workspace, like git.</p>
+</section>
+
+<section>
+  <h2>Hooks</h2>
+  <p>Set up each new workspace automatically in <code>workleaf.conf</code>: copy the env file, create a database, stop containers on removal.</p>
+<pre><code>[create]
+run = cp .env.example .env
+run =
+  slug=$(echo "$WL_NAME" | tr / -)
+  createdb "app-$slug"
+
+[remove]
+run = docker compose down
+
+[status]
+ignore = .git *.log</code></pre>
+  <p>Hooks run inside the workspace and receive <code>WL_NAME</code>, <code>WL_PATH</code> and <code>WL_SOURCE</code>. If a <code>create</code> hook fails, the workspace is deleted. Full reference in the <a href="docs.html">docs</a>.</p>
+</section>
+
+<section>
+  <h2>Limits</h2>
+  <ul>
+    <li>macOS only for now. Linux support (btrfs/XFS reflinks) is planned.</li>
+    <li>Workspaces must be on the same APFS volume as the project, which is almost always the case for a sibling folder.</li>
+    <li>Creation time grows with the number of files, not their size: a few seconds for about 100,000 files.</li>
+  </ul>
+  <p class="muted">Early stage project.</p>
+</section>
+
+<footer>
+  Workleaf · <a href="https://github.com/sohakolan/workleaf">github.com/sohakolan/workleaf</a>
+</footer>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docs · Workleaf</title>
+<meta name="description" content="How to set up Workleaf: workleaf.conf, create and remove hooks, status options.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍃</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="doc">
+<nav>
+  <a href="./">🍃 Workleaf</a>
+  <a href="docs.html">Docs</a>
+  <a href="https://github.com/sohakolan/workleaf">GitHub</a>
+</nav>
+
+<h1>Docs</h1>
+<p class="lead">Set up a project, automate each new workspace with hooks, and tune what <code>wl status</code> shows.</p>
+
+<div class="toc">
+  <ul>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#layout">Project and workspaces</a></li>
+    <li><a href="#conf">workleaf.conf</a></li>
+    <li><a href="#create">[create] hooks</a></li>
+    <li><a href="#remove">[remove] hooks</a></li>
+    <li><a href="#status">[status] options</a></li>
+    <li><a href="#examples">Examples</a></li>
+    <li><a href="#completion">Shell integration</a></li>
+    <li><a href="#migrate">Migrating from an older wl</a></li>
+  </ul>
+</div>
+
+<section id="start">
+  <h2>Getting started</h2>
+  <p>Run <code>wl init</code> once, at the root of your project. It creates <code>workleaf.conf</code>, which marks the project root, like <code>.git</code> does for git.</p>
+<pre><code>cd ~/code/my-project
+wl init
+wl create login
+wl cd login</code></pre>
+  <p>From then on, <code>wl</code> works from any subfolder of the project, of a workspace, or of the workspaces folder: it walks up the directories to find the project.</p>
+</section>
+
+<section id="layout">
+  <h2>Project and workspaces</h2>
+  <p>The project and its workspaces are separate folders:</p>
+<pre><code>code/
+├── my-project/                 the project, holds workleaf.conf
+└── my-project-workleaf-space/  created by wl
+    ├── login/
+    └── experiment/</code></pre>
+  <ul>
+    <li><code>wl</code> never modifies the project: no folder is added inside it, and <code>.gitignore</code> and <code>.git/info/exclude</code> are left alone.</li>
+    <li>A workspace is a full clone of the project, including untracked files (<code>node_modules</code>, <code>.env</code>…), <code>workleaf.conf</code> and its own copy of <code>.git</code>. It can switch branches without touching the project.</li>
+    <li>Each workspace records the path of its project. Inside a workspace, <code>wl</code> always reads the <strong>project's</strong> <code>workleaf.conf</code>, never the cloned copy. Edit the config in the project.</li>
+  </ul>
+</section>
+
+<section id="conf">
+  <h2>workleaf.conf</h2>
+  <p>An INI-style file with three optional sections. Every line belongs to a section.</p>
+<pre><code>[create]
+run = cp .env.example .env
+run = npm install
+
+[remove]
+run = docker compose down
+
+[status]
+ignore = .git
+ignore-gitignored = true</code></pre>
+  <table>
+    <tr><th>Section</th><th>Keys</th><th>When</th></tr>
+    <tr><td><code>[create]</code></td><td><code>run</code></td><td>After <code>wl create</code> has cloned the project</td></tr>
+    <tr><td><code>[remove]</code></td><td><code>run</code></td><td>Before <code>wl rm</code> deletes the workspace</td></tr>
+    <tr><td><code>[status]</code></td><td><code>run</code>, <code>ignore</code>, <code>ignore-gitignored</code></td><td>When <code>wl status</code> or <code>wl info</code> runs inside a workspace</td></tr>
+  </table>
+  <p>Comments start with <code>#</code> or <code>;</code> and go on their own line. An unknown key or a line outside a section is an error that names the line.</p>
+
+  <h3>Running commands</h3>
+  <p>Each <code>run =</code> is one hook. Hooks run in order, inside the workspace directory, with <code>sh -e</code>: a hook stops at its first failing command. They receive these environment variables:</p>
+  <table>
+    <tr><th>Variable</th><th>Value</th></tr>
+    <tr><td><code>WL_NAME</code></td><td>Workspace name, e.g. <code>login</code></td></tr>
+    <tr><td><code>WL_PATH</code></td><td>Absolute path of the workspace</td></tr>
+    <tr><td><code>WL_SOURCE</code></td><td>Absolute path of the project</td></tr>
+  </table>
+
+  <h3>Multi-line scripts</h3>
+  <p>Leave <code>run =</code> empty and indent the script below it. The whole block runs as one script, so variables are shared between its lines.</p>
+<pre><code>[create]
+run =
+  slug=$(echo "$WL_NAME" | tr / -)
+  createdb "app-$slug"
+  echo "DATABASE_URL=postgresql://localhost/app-$slug" &gt;&gt; .env.local</code></pre>
+  <p>The block ends at the first line that is not indented. Indentation is removed. Blank lines and <code>#</code> comments inside the block are kept as part of the script.</p>
+</section>
+
+<section id="create">
+  <h2>[create] hooks</h2>
+  <p>Prepare a new workspace: env files, databases, ports, dependencies. Since the workspace is a full clone, <code>node_modules</code> and similar folders are already there, so you rarely need to reinstall.</p>
+  <p>If a <code>create</code> hook fails, the workspace is deleted and <code>wl create</code> fails. Nothing is left behind.</p>
+</section>
+
+<section id="remove">
+  <h2>[remove] hooks</h2>
+  <p>Clean up what the create hooks set up outside the workspace: containers, databases, local domains.</p>
+<pre><code>[remove]
+run = docker compose down
+run = dropdb --if-exists "app-$(echo "$WL_NAME" | tr / -)"</code></pre>
+  <p>If a <code>remove</code> hook fails, the workspace is <strong>kept</strong> and <code>wl rm</code> fails, so you can fix the problem and retry.</p>
+</section>
+
+<section id="status">
+  <h2>[status] options</h2>
+  <p><code>wl status</code> and <code>wl info</code> list the files a workspace changed compared to the project. <code>ignore</code> hides paths from that list. Disk usage still counts everything.</p>
+<pre><code>[status]
+# any file or folder named .git or .next, and its content
+ignore = .git .next
+# any file or folder name matching *.log
+ignore = *.log
+# a pattern with "/" matches from the project root
+ignore = app/generated/*
+# also hide what git ignores (tracked files are always shown)
+ignore-gitignored = true</code></pre>
+  <ul>
+    <li>A pattern without <code>/</code> matches any file or folder name, anywhere. A matched folder hides its content.</li>
+    <li>A pattern with <code>/</code> matches from the project root.</li>
+    <li>Several patterns can share a line, separated by spaces, so a pattern cannot contain a space.</li>
+    <li><code>ignore-gitignored = true</code> also hides what git ignores. Tracked files are always shown.</li>
+  </ul>
+  <p><code>wl init</code> writes <code>ignore = .git</code>, since git rewrites its own files on every commit or branch switch. The <code>.git</code> folder itself stays in the workspace.</p>
+
+  <h3>Status output</h3>
+  <p><code>run =</code> in <code>[status]</code> prints extra lines in <code>wl status</code> and <code>wl info</code>, such as the URL or database of the workspace:</p>
+<pre><code>[status]
+run =
+  echo "API  https://$(sed -n 's/^APP_HOST=//p' .env.local | tail -1)"</code></pre>
+</section>
+
+<section id="examples">
+  <h2>Examples</h2>
+
+  <h3>Node app with its own port</h3>
+<pre><code>[create]
+run =
+  port=$((3000 + $(echo "$WL_NAME" | cksum | cut -d" " -f1) % 1000))
+  echo "PORT=$port" &gt;&gt; .env.local
+
+[status]
+ignore = .git .next
+run = grep '^PORT=' .env.local</code></pre>
+
+  <h3>App with a database per workspace</h3>
+<pre><code>[create]
+run =
+  slug=$(echo "$WL_NAME" | tr / -)
+  createdb "app-$slug"
+  echo "DATABASE_URL=postgresql://localhost/app-$slug" &gt;&gt; .env.local
+
+[remove]
+run = dropdb --if-exists "app-$(echo "$WL_NAME" | tr / -)"
+
+[status]
+ignore = .git
+ignore-gitignored = true</code></pre>
+</section>
+
+<section id="completion">
+  <h2>Shell integration</h2>
+  <p><code>sudo make install</code> sets up tab completion for zsh, bash and fish. <code>wl &lt;Tab&gt;</code> completes commands, and <code>wl cd &lt;Tab&gt;</code> and <code>wl rm &lt;Tab&gt;</code> complete workspace names. Open a new terminal after installing.</p>
+  <p>With shell integration loaded, <code>wl cd</code> changes the directory of your shell. Without it, it prints the workspace path. To load it in the current zsh session:</p>
+<pre><code>eval "$(wl completion zsh)"</code></pre>
+  <p>If you use zsh without a <code>~/.zshrc</code>, run this once, then open a new terminal:</p>
+<pre><code>echo 'autoload -Uz compinit &amp;&amp; compinit' &gt;&gt; ~/.zshrc
+wl completion install</code></pre>
+</section>
+
+<section id="migrate">
+  <h2>Migrating from an older wl</h2>
+  <p>Older versions kept workspaces inside the project, in <code>my-project/workleaf-space/</code>. <code>wl</code> refuses to run until that folder is moved next to the project, and each workspace needs its project path recorded:</p>
+<pre><code>mv my-project/workleaf-space my-project-workleaf-space
+xattr -w com.workleaf.workspace "$PWD/my-project" my-project-workleaf-space/&lt;name&gt;</code></pre>
+  <p>Update anything that stored a workspace's absolute path: symlinks such as Valet sites, framework caches, editor projects.</p>
+</section>
+
+<footer>
+  Workleaf · <a href="https://github.com/sohakolan/workleaf">github.com/sohakolan/workleaf</a>
+</footer>
+
+</main>
+</body>
+</html>
